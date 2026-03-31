@@ -8,142 +8,135 @@
 enum class ReplacementPolicy { kDEFAULT = 0, kFIFO, kLRU, kMRU, kLRU_K };
 
 /**
- * @brief 简单的动态数组实现（不使用STL）
+ * @brief 该类用于维护每一个页对应的信息以及其访问历史，用于在尝试置换时查询需要的信息。
+ * 为了节省内存，我们使用固定大小的循环缓冲区来存储最近K次访问记录
  */
-template<typename T>
-class SimpleVector {
+class PageNode {
 public:
-  SimpleVector() : data_(nullptr), size_(0), capacity_(0) {}
+  PageNode() : page_id_(0), first_access_(0), last_access_(0), access_count_(0),
+               history_(nullptr), history_capacity_(0), history_size_(0), history_start_(0) {}
+
+  explicit PageNode(std::size_t page_id)
+    : page_id_(page_id), first_access_(0), last_access_(0), access_count_(0),
+      history_(nullptr), history_capacity_(0), history_size_(0), history_start_(0) {}
 
   // Copy constructor
-  SimpleVector(const SimpleVector& other) : data_(nullptr), size_(0), capacity_(0) {
-    if (other.size_ > 0) {
-      reserve(other.capacity_);
-      for (std::size_t i = 0; i < other.size_; ++i) {
-        push_back(other.data_[i]);
+  PageNode(const PageNode& other)
+    : page_id_(other.page_id_),
+      first_access_(other.first_access_),
+      last_access_(other.last_access_),
+      access_count_(other.access_count_),
+      history_(nullptr),
+      history_capacity_(other.history_capacity_),
+      history_size_(other.history_size_),
+      history_start_(other.history_start_) {
+    if (other.history_capacity_ > 0 && other.history_) {
+      history_ = new std::size_t[other.history_capacity_];
+      for (std::size_t i = 0; i < other.history_capacity_; ++i) {
+        history_[i] = other.history_[i];
       }
     }
   }
 
   // Copy assignment
-  SimpleVector& operator=(const SimpleVector& other) {
+  PageNode& operator=(const PageNode& other) {
     if (this != &other) {
-      clear();
-      if (data_) {
-        delete[] data_;
-        data_ = nullptr;
-        capacity_ = 0;
+      page_id_ = other.page_id_;
+      first_access_ = other.first_access_;
+      last_access_ = other.last_access_;
+      access_count_ = other.access_count_;
+      history_size_ = other.history_size_;
+      history_start_ = other.history_start_;
+
+      if (history_) {
+        delete[] history_;
+        history_ = nullptr;
       }
-      if (other.size_ > 0) {
-        reserve(other.capacity_);
-        for (std::size_t i = 0; i < other.size_; ++i) {
-          push_back(other.data_[i]);
+
+      history_capacity_ = other.history_capacity_;
+      if (other.history_capacity_ > 0 && other.history_) {
+        history_ = new std::size_t[other.history_capacity_];
+        for (std::size_t i = 0; i < other.history_capacity_; ++i) {
+          history_[i] = other.history_[i];
         }
       }
     }
     return *this;
   }
 
-  ~SimpleVector() {
-    if (data_) {
-      delete[] data_;
+  ~PageNode() {
+    if (history_) {
+      delete[] history_;
     }
-  }
-
-  void reserve(std::size_t new_capacity) {
-    if (new_capacity > capacity_) {
-      T* new_data = new T[new_capacity];
-      for (std::size_t i = 0; i < size_; ++i) {
-        new_data[i] = data_[i];
-      }
-      if (data_) {
-        delete[] data_;
-      }
-      data_ = new_data;
-      capacity_ = new_capacity;
-    }
-  }
-
-  void push_back(const T& value) {
-    if (size_ >= capacity_) {
-      std::size_t new_capacity = capacity_ == 0 ? 4 : capacity_ * 2;
-      reserve(new_capacity);
-    }
-    data_[size_++] = value;
-  }
-
-  std::size_t size() const { return size_; }
-  bool empty() const { return size_ == 0; }
-
-  T& operator[](std::size_t idx) { return data_[idx]; }
-  const T& operator[](std::size_t idx) const { return data_[idx]; }
-
-  T& back() { return data_[size_ - 1]; }
-  const T& back() const { return data_[size_ - 1]; }
-
-  void clear() {
-    size_ = 0;
-  }
-
-private:
-  T* data_;
-  std::size_t size_;
-  std::size_t capacity_;
-};
-
-/**
- * @brief 该类用于维护每一个页对应的信息以及其访问历史，用于在尝试置换时查询需要的信息。
- */
-class PageNode {
-public:
-  PageNode() : page_id_(0), access_count_(0) {}
-
-  explicit PageNode(std::size_t page_id) : page_id_(page_id), access_count_(0) {}
-
-  // Copy constructor
-  PageNode(const PageNode& other)
-    : page_id_(other.page_id_),
-      access_count_(other.access_count_),
-      access_history_(other.access_history_) {}
-
-  // Copy assignment
-  PageNode& operator=(const PageNode& other) {
-    if (this != &other) {
-      page_id_ = other.page_id_;
-      access_count_ = other.access_count_;
-      access_history_ = other.access_history_;
-    }
-    return *this;
   }
 
   std::size_t GetPageId() const { return page_id_; }
 
+  void InitHistory(std::size_t k) {
+    if (k > 0 && !history_) {
+      history_capacity_ = k;
+      history_ = new std::size_t[k];
+      history_size_ = 0;
+      history_start_ = 0;
+    }
+  }
+
   void RecordAccess(std::size_t timestamp) {
-    access_history_.push_back(timestamp);
+    if (access_count_ == 0) {
+      first_access_ = timestamp;
+    }
+    last_access_ = timestamp;
     access_count_++;
+
+    // Store in circular buffer (only if history is allocated)
+    if (history_ && history_capacity_ > 0) {
+      if (history_size_ < history_capacity_) {
+        // Still filling the buffer
+        history_[history_size_] = timestamp;
+        history_size_++;
+      } else {
+        // Buffer is full, overwrite oldest
+        history_[history_start_] = timestamp;
+        history_start_ = (history_start_ + 1) % history_capacity_;
+      }
+    }
   }
 
   std::size_t GetAccessCount() const { return access_count_; }
 
   std::size_t GetLastAccess() const {
-    if (access_history_.empty()) return 0;
-    return access_history_.back();
+    return last_access_;
   }
 
   std::size_t GetKthLastAccess(std::size_t k) const {
-    if (access_history_.size() < k) return 0;
-    return access_history_[access_history_.size() - k];
+    if (history_size_ < k) return 0;
+
+    // Calculate the position of k-th last element in circular buffer
+    std::size_t idx;
+    if (history_size_ < history_capacity_) {
+      // Buffer not full yet
+      if (k > history_size_) return 0;
+      idx = history_size_ - k;
+    } else {
+      // Buffer is full, account for circular wrap
+      idx = (history_start_ + history_capacity_ - k) % history_capacity_;
+    }
+    return history_[idx];
   }
 
   std::size_t GetFirstAccess() const {
-    if (access_history_.empty()) return 0;
-    return access_history_[0];
+    return first_access_;
   }
 
 private:
   std::size_t page_id_;
+  std::size_t first_access_;
+  std::size_t last_access_;
   std::size_t access_count_;
-  SimpleVector<std::size_t> access_history_;
+  std::size_t* history_;          // Circular buffer for last K accesses
+  std::size_t history_capacity_;  // Size of circular buffer (equals k)
+  std::size_t history_size_;      // Current number of elements (min(access_count, k))
+  std::size_t history_start_;     // Start position in circular buffer
 };
 
 class ReplacementManager {
@@ -399,6 +392,7 @@ private:
     }
 
     pages_[current_size_] = PageNode(page_id);
+    pages_[current_size_].InitHistory(k_);
     pages_[current_size_].RecordAccess(timestamp_++);
     current_size_++;
   }
