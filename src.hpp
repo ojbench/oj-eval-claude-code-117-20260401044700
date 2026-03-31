@@ -15,15 +15,43 @@ class SimpleVector {
 public:
   SimpleVector() : data_(nullptr), size_(0), capacity_(0) {}
 
+  // Copy constructor
+  SimpleVector(const SimpleVector& other) : data_(nullptr), size_(0), capacity_(0) {
+    if (other.size_ > 0) {
+      reserve(other.capacity_);
+      for (std::size_t i = 0; i < other.size_; ++i) {
+        push_back(other.data_[i]);
+      }
+    }
+  }
+
+  // Copy assignment
+  SimpleVector& operator=(const SimpleVector& other) {
+    if (this != &other) {
+      clear();
+      if (data_) {
+        delete[] data_;
+        data_ = nullptr;
+        capacity_ = 0;
+      }
+      if (other.size_ > 0) {
+        reserve(other.capacity_);
+        for (std::size_t i = 0; i < other.size_; ++i) {
+          push_back(other.data_[i]);
+        }
+      }
+    }
+    return *this;
+  }
+
   ~SimpleVector() {
     if (data_) {
       delete[] data_;
     }
   }
 
-  void push_back(const T& value) {
-    if (size_ >= capacity_) {
-      std::size_t new_capacity = capacity_ == 0 ? 1 : capacity_ * 2;
+  void reserve(std::size_t new_capacity) {
+    if (new_capacity > capacity_) {
       T* new_data = new T[new_capacity];
       for (std::size_t i = 0; i < size_; ++i) {
         new_data[i] = data_[i];
@@ -33,6 +61,13 @@ public:
       }
       data_ = new_data;
       capacity_ = new_capacity;
+    }
+  }
+
+  void push_back(const T& value) {
+    if (size_ >= capacity_) {
+      std::size_t new_capacity = capacity_ == 0 ? 4 : capacity_ * 2;
+      reserve(new_capacity);
     }
     data_[size_++] = value;
   }
@@ -64,6 +99,22 @@ public:
   PageNode() : page_id_(0), access_count_(0) {}
 
   explicit PageNode(std::size_t page_id) : page_id_(page_id), access_count_(0) {}
+
+  // Copy constructor
+  PageNode(const PageNode& other)
+    : page_id_(other.page_id_),
+      access_count_(other.access_count_),
+      access_history_(other.access_history_) {}
+
+  // Copy assignment
+  PageNode& operator=(const PageNode& other) {
+    if (this != &other) {
+      page_id_ = other.page_id_;
+      access_count_ = other.access_count_;
+      access_history_ = other.access_history_;
+    }
+    return *this;
+  }
 
   std::size_t GetPageId() const { return page_id_; }
 
