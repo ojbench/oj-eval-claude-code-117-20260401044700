@@ -73,7 +73,9 @@ public:
   std::size_t GetPageId() const { return page_id_; }
 
   void InitHistory(std::size_t k) {
-    if (k > 0 && !history_) {
+    // Only allocate history for LRU-K with k > 1
+    // For k == 1, we can just use last_access_
+    if (k > 1 && !history_) {
       history_capacity_ = k;
       history_ = new std::size_t[k];
       history_size_ = 0;
@@ -378,8 +380,17 @@ private:
 
   void AddPage(std::size_t page_id) {
     if (current_size_ >= capacity_) {
-      // Expand array
-      std::size_t new_capacity = capacity_ == 0 ? max_size_ : capacity_ * 2;
+      // Expand array, but don't exceed max_size_
+      std::size_t new_capacity;
+      if (capacity_ == 0) {
+        new_capacity = (max_size_ < 8) ? max_size_ : 8;  // Start small
+      } else {
+        new_capacity = capacity_ * 2;
+        if (new_capacity > max_size_) {
+          new_capacity = max_size_;
+        }
+      }
+
       PageNode* new_pages = new PageNode[new_capacity];
       for (std::size_t i = 0; i < current_size_; ++i) {
         new_pages[i] = pages_[i];
