@@ -48,14 +48,21 @@ public:
       history_size_ = other.history_size_;
       history_start_ = other.history_start_;
 
-      if (history_) {
-        delete[] history_;
-        history_ = nullptr;
+      // Try to reuse existing buffer if it's the same size
+      if (history_capacity_ != other.history_capacity_) {
+        if (history_) {
+          delete[] history_;
+          history_ = nullptr;
+        }
+
+        history_capacity_ = other.history_capacity_;
+        if (other.history_capacity_ > 0 && other.history_) {
+          history_ = new std::size_t[other.history_capacity_];
+        }
       }
 
-      history_capacity_ = other.history_capacity_;
-      if (other.history_capacity_ > 0 && other.history_) {
-        history_ = new std::size_t[other.history_capacity_];
+      // Copy data if buffer exists
+      if (history_ && other.history_) {
         for (std::size_t i = 0; i < other.history_capacity_; ++i) {
           history_[i] = other.history_[i];
         }
